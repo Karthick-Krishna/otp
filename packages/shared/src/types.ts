@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase-admin/firestore';
 
-export type OtpChannel = 'email' | 'sms';
+export type OtpChannel = 'email';
 export type EnvironmentMode = 'sandbox' | 'production';
 export type OrgRole = 'owner' | 'admin' | 'member';
 
@@ -45,7 +45,6 @@ export interface ProjectDoc {
   status: 'active' | 'paused';
   otpConfig: ProjectOtpConfig;
   defaultEmailDomainId?: string | null;
-  defaultSmsSenderId?: string | null;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
@@ -119,57 +118,6 @@ export interface EmailDomainSecretDoc {
   updatedAt: Timestamp;
 }
 
-export type DltRouteCategory = 'transactional' | 'service_implicit' | 'service_explicit';
-
-export interface DltTemplateEntry {
-  templateId: string;
-  name: string;
-  contentPattern: string;
-  approved: boolean;
-}
-
-export interface SmsSenderDoc {
-  id: string;
-  orgId: string;
-  senderId: string;
-  countryCode: string;
-  dltPrincipalEntityId: string;
-  dltHeaderId: string;
-  dltTemplates: DltTemplateEntry[];
-  routeCategory: DltRouteCategory;
-  smppConnectionId: string;
-  maxTps: number;
-  status: 'pending' | 'active' | 'suspended';
-  createdAt: Timestamp;
-  updatedAt: Timestamp;
-}
-
-/** Strictly server-only collection storing authorized operator SMSC bind credentials */
-export interface SmppConnectionDoc {
-  id: string;
-  name: string;
-  operatorName: string;
-  host: string;
-  port: number;
-  useTls: boolean;
-  systemId: string;
-  passwordEncrypted: string;
-  systemType: string;
-  bindMode: 'transceiver' | 'transmitter';
-  interfaceVersion: '3.4';
-  maxTps: number;
-  priority: number;
-  countryPrefixes: string[];
-  dltTlvTags: {
-    peIdTag: number;
-    templateIdTag: number;
-    telemarketerIdTag?: number;
-  };
-  telemarketerId?: string;
-  enabled: boolean;
-  updatedAt: Timestamp;
-}
-
 export type OtpChallengeStatus = 'pending' | 'verified' | 'expired' | 'locked';
 
 export interface OtpChallengeDoc {
@@ -240,10 +188,6 @@ export interface UsageAnalyticsDoc {
   emailDelivered: number;
   emailBounced: number;
   emailComplained: number;
-  smsQueued: number;
-  smsSent: number;
-  smsDelivered: number;
-  smsFailed: number;
   otpVerified: number;
   updatedAt: Timestamp;
 }
@@ -254,14 +198,12 @@ export interface CustomerSettingsDoc {
   defaultSenderLastName: string;
   webhookUrl: string;
   alertEmail: string;
-  defaultCountryCode: string;
-  dltEntityId: string;
   updatedAt: Timestamp;
 }
 
 export interface AdminRecordDoc {
   id: string;
-  category: 'mta_health' | 'smsc_connectivity' | 'worker_failure' | 'reputation_alert' | 'dlq_exhausted';
+  category: 'mta_health' | 'worker_failure' | 'reputation_alert' | 'dlq_exhausted';
   severity: 'info' | 'warning' | 'critical';
   service: string;
   orgId?: string;
@@ -303,17 +245,4 @@ export interface EmailDeliveryJob {
   purpose: string;
   senderFirstName?: string;
   senderLastName?: string;
-}
-
-export interface SmsDeliveryJob {
-  deliveryId: string;
-  challengeId: string;
-  orgId: string;
-  projectId: string;
-  senderConfigId: string;
-  recipientPhone: string;
-  otpCode: string;
-  expiresInSeconds: number;
-  dltTemplateId: string;
-  purpose: string;
 }

@@ -70,17 +70,6 @@ service cloud.firestore {
     // Fields (strictly server-only):
     //   - hard-bounce and complaint suppression hashes/reasons
     //
-    // Collection: smsSenders
-    // Document ID: {senderId}
-    // Fields (server-managed; NO SMPP passwords):
-    //   - id, orgId, senderId (3..11 chars), countryCode, dltPrincipalEntityId,
-    //     dltHeaderId, dltTemplateIds, routeCategory, status, createdAt, updatedAt
-    //
-    // Collection: smppConnections
-    // Document ID: {connectionId}
-    // Fields (strictly server-only):
-    //   - operator SMPP host, port, systemId, encrypted password, TPS limits, DLT TLV map
-    //
     // Collection: otpChallenges
     // Document ID: {challengeId}
     // Fields (strictly server-only):
@@ -99,7 +88,7 @@ service cloud.firestore {
     // Document ID: {metricId}
     // Fields (server-managed):
     //   - orgId, projectId, date, emailSent, emailDelivered, emailBounced,
-    //     smsSent, smsDelivered, smsFailed, otpVerified
+    //     otpVerified
     //
     // Collection: customerSettings
     // Document ID: {orgId}
@@ -109,14 +98,12 @@ service cloud.firestore {
     //   - defaultSenderLastName: string (optional, 0..80 chars)
     //   - webhookUrl: string (optional, 0..500 chars, valid http(s) URL when non-empty)
     //   - alertEmail: string (optional, 0..254 chars, valid email when non-empty)
-    //   - defaultCountryCode: string (optional, 0..6 chars)
-    //   - dltEntityId: string (optional, 0..32 chars)
     //   - updatedAt: timestamp (required)
     //
     // Collection: adminRecords
     // Document ID: {recordId}
     // Fields (strictly server-only):
-    //   - Infrastructure failures, MTA bounce/complaint alerts, SMSC disconnect events
+    //   - Infrastructure failures, MTA bounce/complaint alerts
     //
     // ===============================================================
     // Helper Functions
@@ -258,7 +245,7 @@ service cloud.firestore {
     function isValidCustomerSettings(data, orgId) {
       return hasOnlyAllowedFields([
           'orgId', 'defaultSenderFirstName', 'defaultSenderLastName',
-          'webhookUrl', 'alertEmail', 'defaultCountryCode', 'dltEntityId', 'updatedAt'
+          'webhookUrl', 'alertEmail', 'updatedAt'
         ]) &&
         hasRequiredFields(['orgId', 'updatedAt']) &&
         data.orgId is string &&
@@ -271,8 +258,6 @@ service cloud.firestore {
         (!('webhookUrl' in data) || data.webhookUrl == '' || isValidUrl(data.webhookUrl)) &&
         isValidOptionalString('alertEmail', 0, 254) &&
         (!('alertEmail' in data) || data.alertEmail == '' || isValidEmail(data.alertEmail)) &&
-        isValidOptionalString('defaultCountryCode', 0, 6) &&
-        isValidOptionalString('dltEntityId', 0, 32) &&
         data.updatedAt is timestamp;
     }
 
@@ -330,17 +315,6 @@ service cloud.firestore {
 
     // Email Suppressions: bounce/complaint suppression list — strictly server-only
     match /emailSuppressions/{suppressionId} {
-      allow read, write: if false;
-    }
-
-    // SMS Senders: readable by org members; server-only writes (no SMPP secrets)
-    match /smsSenders/{senderId} {
-      allow read: if isOrgMember(resource.data.orgId);
-      allow create, update, delete: if false;
-    }
-
-    // SMPP Connections: operator credentials & TLV maps — strictly server-only
-    match /smppConnections/{connectionId} {
       allow read, write: if false;
     }
 

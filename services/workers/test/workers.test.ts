@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Timestamp, type Firestore } from 'firebase-admin/firestore';
-import { processEmailDeliveryJob, processSmsDeliveryJob } from '../dist/delivery-processor.js';
+import { processEmailDeliveryJob } from '../dist/delivery-processor.js';
 import { verifyInternalRequestSignature } from '@otp-platform/shared';
 
 function createMockDb() {
@@ -10,19 +10,8 @@ function createMockDb() {
 
   store.set('projects/prj_1', { id: 'prj_1', orgId: 'org_1', status: 'active' });
   store.set('emailDomains/dom_1', { id: 'dom_1', orgId: 'org_1', verificationStatus: 'verified' });
-  store.set('smsSenders/snd_1', { id: 'snd_1', orgId: 'org_1', status: 'active' });
   store.set('deliveryRecords/dlv_1', {
     id: 'dlv_1',
-    orgId: 'org_1',
-    projectId: 'prj_1',
-    status: 'queued',
-    attempts: 0,
-    processingLockId: null,
-    attemptLogs: [],
-    updatedAt: now,
-  });
-  store.set('deliveryRecords/dlv_2', {
-    id: 'dlv_2',
     orgId: 'org_1',
     projectId: 'prj_1',
     status: 'queued',
@@ -117,7 +106,6 @@ test('Email worker signs internal request, updates delivery status, and prevents
     {
       db,
       emailMtaApiUrl: 'https://mta.internal',
-      smsGatewayApiUrl: 'https://sms.internal',
       internalHmacSecret: secret,
       fetchFn: mockFetch,
     }
@@ -127,7 +115,6 @@ test('Email worker signs internal request, updates delivery status, and prevents
   assert.equal(store.get('deliveryRecords/dlv_1')?.status, 'sent');
   assert.equal(dispatchCount, 1);
 
-  // Duplicate worker execution skips cleanly without calling MTA again
   const duplicate = await processEmailDeliveryJob(
     {
       deliveryId: 'dlv_1',
@@ -143,49 +130,10 @@ test('Email worker signs internal request, updates delivery status, and prevents
     {
       db,
       emailMtaApiUrl: 'https://mta.internal',
-      smsGatewayApiUrl: 'https://sms.internal',
       internalHmacSecret: secret,
       fetchFn: mockFetch,
     }
   );
   assert.equal(duplicate.status, 'skipped');
   assert.equal(dispatchCount, 1);
-});
-
-test('SMS worker retries when SMSC is unbound (503) and records transient attempt', async () => {
-  const { db, store } = createMockDb();
-  const secret = 'internal_hmac_secret_24_chars_min';
-
-  const mockFetch: typeof fetch = async () =>
-    new Response(
-      JSON.stringify({ error: 'SMSC_NOT_BOUND', retryable: true, message: 'No SMSC bound' }),
-      { status: 503 }
-    );
-
-  await assert.rejects(() =>
-    processSmsDeliveryJob(
-      {
-        deliveryId: 'dlv_2',
-        challengeId: 'chl_2',
-        orgId: 'org_1',
-        projectId: 'prj_1',
-        senderConfigId: 'snd_1',
-        recipientPhone: '+919876543210',
-        otpCode: '654321',
-        expiresInSeconds: 300,
-        dltTemplateId: '1107160000000000001',
-        purpose: 'login',
-      },
-      {
-        db,
-        emailMtaApiUrl: 'https://mta.internal',
-        smsGatewayApiUrl: 'https://sms.internal',
-        internalHmacSecret: secret,
-        fetchFn: mockFetch,
-      }
-    )
-  );
-
-  assert.equal(store.get('deliveryRecords/dlv_2')?.status, 'queued');
-  assert.equal(store.get('deliveryRecords/dlv_2')?.errorCode, 'SMSC_NOT_BOUND');
 });

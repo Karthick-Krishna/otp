@@ -53,8 +53,7 @@ export async function POST(request: Request) {
       maxAttempts: parsed.data.maxAttempts,
       rateLimitPerHour: parsed.data.rateLimitPerHour,
     },
-    defaultEmailDomainId: defaultDomainSnap.exists ? defaultDomainId : null,
-    defaultSmsSenderId: null,
+    defaultEmailDomainId: null,
     createdAt: nowTs,
     updatedAt: nowTs,
   };
@@ -66,7 +65,6 @@ export async function POST(request: Request) {
 const UpdateProjectSchema = z.object({
   projectId: z.string().min(4),
   defaultEmailDomainId: z.string().nullable().optional(),
-  defaultSmsSenderId: z.string().nullable().optional(),
   status: z.enum(['active', 'paused']).optional(),
 });
 
@@ -95,9 +93,6 @@ export async function PATCH(request: Request) {
   const updates: Record<string, unknown> = { updatedAt: Timestamp.now() };
   if (parsed.data.defaultEmailDomainId !== undefined) {
     updates.defaultEmailDomainId = parsed.data.defaultEmailDomainId;
-  }
-  if (parsed.data.defaultSmsSenderId !== undefined) {
-    updates.defaultSmsSenderId = parsed.data.defaultSmsSenderId;
   }
   if (parsed.data.status !== undefined) {
     updates.status = parsed.data.status;

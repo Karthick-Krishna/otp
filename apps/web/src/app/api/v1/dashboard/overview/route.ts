@@ -27,14 +27,11 @@ export async function GET(request: Request) {
   }
 
   const db = getAdminFirestore();
-  // Query by orgId (single-field automatic index) and sort in memory so dashboard
-  // works immediately even before composite indexes finish building.
   const [
     orgSnap,
     projectsSnap,
     keysSnap,
     domainsSnap,
-    sendersSnap,
     deliveriesSnap,
     analyticsSnap,
     settingsSnap,
@@ -43,7 +40,6 @@ export async function GET(request: Request) {
     db.collection('projects').where('orgId', '==', session.orgId).get(),
     db.collection('apiKeys').where('orgId', '==', session.orgId).get(),
     db.collection('emailDomains').where('orgId', '==', session.orgId).get(),
-    db.collection('smsSenders').where('orgId', '==', session.orgId).get(),
     db.collection('deliveryRecords').where('orgId', '==', session.orgId).limit(100).get(),
     db.collection('usageAnalytics').where('orgId', '==', session.orgId).limit(60).get(),
     db.collection('customerSettings').doc(session.orgId).get(),
@@ -53,7 +49,6 @@ export async function GET(request: Request) {
     .map((d) => d.data())
     .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
 
-  // Explicitly strip keyHash before sending API key metadata to the browser
   const apiKeys = keysSnap.docs
     .map((doc) => doc.data())
     .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt))
@@ -72,10 +67,6 @@ export async function GET(request: Request) {
   const emailDomains = domainsSnap.docs
     .map((d) => d.data())
     .filter((d) => !d.hiddenFromUsers && !d.isSystemDefault && d.id !== 'dom_default_coralgenz')
-    .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
-
-  const smsSenders = sendersSnap.docs
-    .map((d) => d.data())
     .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
 
   const deliveries = deliveriesSnap.docs
@@ -116,7 +107,6 @@ export async function GET(request: Request) {
     projects,
     apiKeys,
     emailDomains,
-    smsSenders,
     deliveries,
     analytics,
     settings: settingsSnap.data() ?? null,

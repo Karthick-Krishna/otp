@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { signOut } from 'firebase/auth';
 import { getFirebaseClientAuth, isFirebaseClientConfigured } from '@/lib/firebase-client';
 
-type TabKey = 'overview' | 'domains' | 'keys' | 'playground' | 'sms';
+type TabKey = 'overview' | 'domains' | 'keys' | 'playground';
 
 interface OverviewResponse {
   defaultFromEmail?: string;
@@ -72,20 +72,11 @@ interface OverviewResponse {
       reputationScore: number;
     };
   }>;
-  smsSenders: Array<{
-    id: string;
-    senderId: string;
-    countryCode: string;
-    dltPrincipalEntityId: string;
-    smppConnectionId: string;
-    maxTps: number;
-    status: string;
-  }>;
   deliveries: Array<{
     id: string;
     projectId: string;
     challengeId: string;
-    channel: 'email' | 'sms';
+    channel: 'email';
     recipientMasked: string;
     status: string;
     attempts: number;
@@ -97,8 +88,6 @@ interface OverviewResponse {
     date: string;
     emailSent?: number;
     emailDelivered?: number;
-    smsSent?: number;
-    smsDelivered?: number;
     otpVerified?: number;
   }>;
   settings: {
@@ -106,8 +95,6 @@ interface OverviewResponse {
     defaultSenderLastName?: string;
     webhookUrl: string;
     alertEmail: string;
-    defaultCountryCode: string;
-    dltEntityId: string;
   } | null;
 }
 
@@ -154,12 +141,6 @@ export default function DashboardPage() {
   const [pgChallengeId, setPgChallengeId] = useState('');
   const [pgOtpCode, setPgOtpCode] = useState('');
   const [pgOutput, setPgOutput] = useState('');
-
-  // Optional SMS
-  const [senderId, setSenderId] = useState('');
-  const [dltEntityId, setDltEntityId] = useState('');
-  const [dltTemplateId, setDltTemplateId] = useState('');
-  const [dltPattern, setDltPattern] = useState('Your OTP is {#var#}. Valid for {#var#} minutes.');
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -252,8 +233,6 @@ export default function DashboardPage() {
         defaultSenderLastName: defaultLastName,
         alertEmail: data?.settings?.alertEmail || data?.session.email || '',
         webhookUrl: data?.settings?.webhookUrl || '',
-        defaultCountryCode: data?.settings?.defaultCountryCode || '+91',
-        dltEntityId: data?.settings?.dltEntityId || '',
       }),
     });
     if (!res.ok) {
@@ -478,33 +457,6 @@ export default function DashboardPage() {
     await loadOverview();
   }
 
-  async function handleAddSmsSender(e: FormEvent) {
-    e.preventDefault();
-    setError('');
-    setNotice('');
-    const res = await fetch('/api/v1/dashboard/sms-senders', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        senderId,
-        dltHeaderId: senderId,
-        dltPrincipalEntityId: dltEntityId,
-        templateId: dltTemplateId,
-        contentPattern: dltPattern,
-        projectId: selectedProjectId || undefined,
-      }),
-    });
-    if (!res.ok) {
-      const json = (await res.json().catch(() => ({}))) as { message?: string };
-      setError(json.message || 'Failed to save SMS sender');
-      return;
-    }
-    setSenderId('');
-    setDltTemplateId('');
-    setNotice('SMS sender & Indian DLT template saved to Firestore.');
-    await loadOverview();
-  }
-
   const defaultEmail = data?.defaultFromEmail || 'contact@coralgenz.net';
   const defaultDisplayName = [defaultFirstName, defaultLastName].filter(Boolean).join(' ') || 'Coralgenz Verification';
   const activeProject = data?.projects.find((p) => p.id === selectedProjectId) || data?.projects[0];
@@ -566,7 +518,6 @@ export default function DashboardPage() {
               ['domains', 'Custom Email (Coming Soon)'],
               ['keys', 'API Keys'],
               ['playground', 'Test OTP & Logs'],
-              ['sms', 'Phone OTP (SMS)'],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -1257,67 +1208,6 @@ export default function DashboardPage() {
                     </tbody>
                   </table>
                 </div>
-              </section>
-            )}
-
-            {activeTab === 'sms' && (
-              <section style={{ display: 'grid', gap: '1.5rem' }}>
-                <form className="card" onSubmit={handleAddSmsSender}>
-                  <h2 style={{ marginTop: 0 }}>SMS Sender &amp; Indian DLT (SMPP Gateway)</h2>
-                  <p className="hint">
-                    Requires your authorized operator SMSC connection on the SMS Gateway VPS.
-                  </p>
-                  <div className="grid-cards">
-                    <div className="field">
-                      <label htmlFor="sms-sender">DLT Sender ID</label>
-                      <input
-                        id="sms-sender"
-                        className="input"
-                        required
-                        pattern="[A-Za-z0-9]{3,11}"
-                        placeholder="OTPMAL"
-                        value={senderId}
-                        onChange={(e) => setSenderId(e.target.value)}
-                      />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="sms-pe">DLT Principal Entity ID</label>
-                      <input
-                        id="sms-pe"
-                        className="input"
-                        required
-                        pattern="\d{15,22}"
-                        placeholder="1101590000000000001"
-                        value={dltEntityId}
-                        onChange={(e) => setDltEntityId(e.target.value)}
-                      />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="sms-tpl">DLT Template ID</label>
-                      <input
-                        id="sms-tpl"
-                        className="input"
-                        required
-                        placeholder="1107160000000000001"
-                        value={dltTemplateId}
-                        onChange={(e) => setDltTemplateId(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div className="field">
-                    <label htmlFor="sms-pattern">Approved DLT Content Pattern</label>
-                    <input
-                      id="sms-pattern"
-                      className="input"
-                      required
-                      value={dltPattern}
-                      onChange={(e) => setDltPattern(e.target.value)}
-                    />
-                  </div>
-                  <button type="submit" className="btn btn-primary">
-                    Save SMS Sender
-                  </button>
-                </form>
               </section>
             )}
           </>

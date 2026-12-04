@@ -21,8 +21,6 @@ const SettingsSchema = z.object({
     .optional()
     .default('')
     .refine((v) => v === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'Invalid alert email'),
-  defaultCountryCode: z.string().trim().max(6).optional().default('+91'),
-  dltEntityId: z.string().trim().max(32).optional().default(''),
 });
 
 export async function PUT(request: Request) {
@@ -50,8 +48,6 @@ export async function PUT(request: Request) {
         defaultSenderLastName: parsed.data.defaultSenderLastName,
         webhookUrl: parsed.data.webhookUrl,
         alertEmail: parsed.data.alertEmail,
-        defaultCountryCode: parsed.data.defaultCountryCode,
-        dltEntityId: parsed.data.dltEntityId,
         updatedAt: Timestamp.now(),
       },
       { merge: true }

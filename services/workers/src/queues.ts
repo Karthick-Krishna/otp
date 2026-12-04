@@ -1,10 +1,9 @@
 import { Queue } from 'bullmq';
 import { Redis } from 'ioredis';
-import type { EmailDeliveryJob, SmsDeliveryJob } from '@otp-platform/shared';
+import type { EmailDeliveryJob } from '@otp-platform/shared';
 
 export const QUEUE_NAMES = {
   EMAIL: 'otp-email-delivery',
-  SMS: 'otp-sms-delivery',
   DLQ: 'delivery-dlq',
 } as const;
 
@@ -17,7 +16,7 @@ export function createRedisConnection(): Redis {
 }
 
 export interface DlqJobPayload {
-  channel: 'email' | 'sms';
+  channel: 'email';
   deliveryId: string;
   orgId: string;
   projectId: string;
@@ -39,10 +38,6 @@ export function createQueues(connection: Redis) {
 
   return {
     emailQueue: new Queue<EmailDeliveryJob>(QUEUE_NAMES.EMAIL, {
-      connection,
-      defaultJobOptions,
-    }),
-    smsQueue: new Queue<SmsDeliveryJob>(QUEUE_NAMES.SMS, {
       connection,
       defaultJobOptions,
     }),

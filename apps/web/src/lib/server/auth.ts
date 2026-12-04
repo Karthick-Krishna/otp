@@ -141,7 +141,6 @@ export async function ensureUserAndOrganization(
               rateLimitPerHour: 20,
             },
             defaultEmailDomainId: null,
-            defaultSmsSenderId: null,
             createdAt: nowTs,
             updatedAt: nowTs,
           };
@@ -174,8 +173,6 @@ export async function ensureUserAndOrganization(
     defaultSenderLastName: 'Verification',
     webhookUrl: '',
     alertEmail: email || '',
-    defaultCountryCode: '+91',
-    dltEntityId: '',
     updatedAt: nowTs,
   };
 
@@ -192,7 +189,6 @@ export async function ensureUserAndOrganization(
       rateLimitPerHour: 20,
     },
     defaultEmailDomainId: null,
-    defaultSmsSenderId: null,
     createdAt: nowTs,
     updatedAt: nowTs,
   };

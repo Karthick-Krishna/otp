@@ -5,13 +5,12 @@ import {
   recordAdminAlert,
   verifyInternalRequestSignature,
   type EmailDeliveryJob,
-  type SmsDeliveryJob,
 } from '@otp-platform/shared';
 import { createQueues, createRedisConnection, QUEUE_NAMES, type DlqJobPayload } from './queues.js';
-import { processEmailDeliveryJob, processSmsDeliveryJob } from './delivery-processor.js';
+import { processEmailDeliveryJob } from './delivery-processor.js';
 
 const redisConnection = createRedisConnection();
-const { emailQueue, smsQueue, dlqQueue } = createQueues(redisConnection);
+const { emailQueue, dlqQueue } = createQueues(redisConnection);
 const db = getAdminFirestore();
 const seenNonces = new Map<string, number>();
 
@@ -22,7 +21,6 @@ interface RawBodyRequest extends Request {
 const dispatchDeps = {
   db,
   emailMtaApiUrl: process.env.EMAIL_MTA_API_URL || 'https://mta-internal.example.com',
-  smsGatewayApiUrl: process.env.SMS_GATEWAY_API_URL || 'https://sms-internal.example.com',
   internalHmacSecret: process.env.INTERNAL_API_HMAC_SECRET || '',
 };
 
@@ -34,15 +32,8 @@ const emailWorker = new Worker<EmailDeliveryJob>(
   { connection: createRedisConnection(), concurrency }
 );
 
-const smsWorker = new Worker<SmsDeliveryJob>(
-  QUEUE_NAMES.SMS,
-  async (job: Job<SmsDeliveryJob>) => processSmsDeliveryJob(job.data, dispatchDeps),
-  { connection: createRedisConnection(), concurrency }
-);
-
 async function handleExhaustedJob(
-  channel: 'email' | 'sms',
-  job: Job<EmailDeliveryJob | SmsDeliveryJob> | undefined,
+  job: Job<EmailDeliveryJob> | undefined,
   err: Error
 ) {
   if (!job) return;
@@ -50,7 +41,7 @@ async function handleExhaustedJob(
   if (!isFinal) return;
 
   const payload: DlqJobPayload = {
-    channel,
+    channel: 'email',
     deliveryId: job.data.deliveryId,
     orgId: job.data.orgId,
     projectId: job.data.projectId,
@@ -78,16 +69,12 @@ async function handleExhaustedJob(
     orgId: job.data.orgId,
     projectId: job.data.projectId,
     deliveryId: job.data.deliveryId,
-    message: `${channel.toUpperCase()} delivery moved to DLQ after ${job.attemptsMade} attempts: ${err.message}`,
+    message: `EMAIL delivery moved to DLQ after ${job.attemptsMade} attempts: ${err.message}`,
   }).catch(() => undefined);
 }
 
 emailWorker.on('failed', (job, err) => {
-  void handleExhaustedJob('email', job, err);
-});
-
-smsWorker.on('failed', (job, err) => {
-  void handleExhaustedJob('sms', job, err);
+  void handleExhaustedJob(job, err);
 });
 
 const dlqWorker = new Worker<DlqJobPayload>(
@@ -126,21 +113,13 @@ healthApp.post('/internal/queues/enqueue', async (req: RawBodyRequest, res: Resp
   }
 
   const body = req.body as {
-    channel?: 'email' | 'sms';
-    job?: EmailDeliveryJob | SmsDeliveryJob;
+    channel?: 'email';
+    job?: EmailDeliveryJob;
   };
 
   if (body.channel === 'email' && body.job) {
-    const job = body.job as EmailDeliveryJob;
-    await emailQueue.add('send-email-otp', job, { jobId: job.deliveryId });
-    res.json({ enqueued: true, queue: QUEUE_NAMES.EMAIL, jobId: job.deliveryId });
-    return;
-  }
-
-  if (body.channel === 'sms' && body.job) {
-    const job = body.job as SmsDeliveryJob;
-    await smsQueue.add('send-sms-otp', job, { jobId: job.deliveryId });
-    res.json({ enqueued: true, queue: QUEUE_NAMES.SMS, jobId: job.deliveryId });
+    await emailQueue.add('send-email-otp', body.job, { jobId: body.job.deliveryId });
+    res.json({ enqueued: true, queue: QUEUE_NAMES.EMAIL, jobId: body.job.deliveryId });
     return;
   }
 
@@ -171,7 +150,7 @@ const healthServer = healthApp.listen(port, () => {
 });
 
 async function shutdown() {
-  await Promise.all([emailWorker.close(), smsWorker.close(), dlqWorker.close()]);
+  await Promise.all([emailWorker.close(), dlqWorker.close()]);
   await redisConnection.quit();
   healthServer.close(() => process.exit(0));
 }

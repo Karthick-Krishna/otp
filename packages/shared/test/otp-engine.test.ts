@@ -69,37 +69,10 @@ function seedProject(store: Map<string, Record<string, unknown>>): ProjectDoc {
       rateLimitPerHour: 2,
     },
     defaultEmailDomainId: 'dom_verified',
-    defaultSmsSenderId: 'snd_india',
     createdAt: now,
     updatedAt: now,
   };
   store.set('projects/prj_test', project as unknown as Record<string, unknown>);
-  store.set('emailDomains/dom_verified', {
-    id: 'dom_verified',
-    orgId: 'org_test',
-    domain: 'auth.example.com',
-    verificationStatus: 'verified',
-  });
-  store.set('smsSenders/snd_india', {
-    id: 'snd_india',
-    orgId: 'org_test',
-    senderId: 'OTPMAL',
-    countryCode: '+91',
-    dltPrincipalEntityId: '1101590000000000001',
-    dltHeaderId: 'OTPMAL',
-    dltTemplates: [
-      {
-        templateId: '1107160000000000001',
-        name: 'Login OTP',
-        contentPattern: 'Your OTP is {#var#}',
-        approved: true,
-      },
-    ],
-    routeCategory: 'transactional',
-    smppConnectionId: 'smpp_airtel_1',
-    maxTps: 20,
-    status: 'active',
-  });
   return project;
 }
 
@@ -205,20 +178,4 @@ test('Issue OTP supports idempotency, rate limiting, and atomic verification + l
   });
   assert.equal(replay.verified, false);
   assert.equal(replay.reason, 'already_verified');
-});
-
-test('SMS issuance validates DLT template approval', async () => {
-  const { db, store } = createInMemoryFirestore();
-  const project = seedProject(store);
-  await assert.rejects(
-    () =>
-      createOtpChallengeTransaction(db, {
-        project,
-        channel: 'sms',
-        recipient: '+919876543210',
-        dltTemplateId: 'unapproved_template',
-        otpPepper: PEPPER,
-      }),
-    (err: unknown) => err instanceof OtpPlatformError && err.code === 'DLT_TEMPLATE_UNAPPROVED'
-  );
 });

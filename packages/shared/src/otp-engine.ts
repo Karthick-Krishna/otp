@@ -13,11 +13,8 @@ import type {
   ApiKeyDoc,
   CustomerSettingsDoc,
   EmailDeliveryJob,
-  EmailDomainDoc,
   OtpChannel,
   ProjectDoc,
-  SmsDeliveryJob,
-  SmsSenderDoc,
 } from './types.js';
 
 export class OtpPlatformError extends Error {
@@ -90,9 +87,6 @@ export interface IssueOtpParams {
   purpose?: string;
   idempotencyKey?: string;
   emailDomainId?: string;
-  allowUnverifiedRelay?: boolean;
-  smsSenderId?: string;
-  dltTemplateId?: string;
   otpPepper: string;
   nowMs?: number;
 }
@@ -106,7 +100,6 @@ export interface IssueOtpResult {
   expiresAtIso: string;
   expiresInSeconds: number;
   emailJob?: EmailDeliveryJob;
-  smsJob?: SmsDeliveryJob;
 }
 
 function formatUtcDateKey(ms: number): string {
@@ -183,81 +176,22 @@ export async function createOtpChallengeTransaction(
       );
     }
 
-    // 3. Validate channel-specific delivery configuration inside transaction
-    let emailJob: EmailDeliveryJob | undefined;
-    let smsJob: SmsDeliveryJob | undefined;
-
-    if (channel === 'email') {
-      // Custom email domain verification is frozen ("Coming Soon"); always use Default Setup (contact@coralgenz.net).
-      const settingsSnap = await tx.get(db.collection('customerSettings').doc(project.orgId));
-      const settings = settingsSnap.exists ? (settingsSnap.data() as CustomerSettingsDoc) : undefined;
-      emailJob = {
-        deliveryId,
-        challengeId,
-        orgId: project.orgId,
-        projectId: project.id,
-        domainId: 'default',
-        recipientEmail: recipient.trim(),
-        otpCode,
-        expiresInSeconds,
-        purpose,
-        senderFirstName: settings?.defaultSenderFirstName || 'Coralgenz',
-        senderLastName: settings?.defaultSenderLastName ?? 'Verification',
-      };
-    } else {
-      const targetSenderId = params.smsSenderId || project.defaultSmsSenderId;
-      if (!targetSenderId) {
-        throw new OtpPlatformError(
-          'SMS_SENDER_NOT_CONFIGURED',
-          'No active SMS sender configuration assigned to project',
-          422
-        );
-      }
-      const senderSnap = await tx.get(db.collection('smsSenders').doc(targetSenderId));
-      if (!senderSnap.exists) {
-        throw new OtpPlatformError('SMS_SENDER_NOT_FOUND', 'Configured SMS sender not found', 404);
-      }
-      const sender = senderSnap.data() as SmsSenderDoc;
-      if (sender.orgId !== project.orgId) {
-        throw new OtpPlatformError('FORBIDDEN_SENDER', 'SMS sender does not belong to organization', 403);
-      }
-      if (sender.status !== 'active') {
-        throw new OtpPlatformError('SMS_SENDER_INACTIVE', `SMS sender ${sender.senderId} is ${sender.status}`, 422);
-      }
-
-      const templateId = params.dltTemplateId || sender.dltTemplates.find((t) => t.approved)?.templateId || '';
-      const isIndia = recipient.trim().startsWith('+91') || sender.countryCode === '+91' || sender.countryCode === 'IN';
-      if (isIndia) {
-        if (!sender.dltPrincipalEntityId || !templateId) {
-          throw new OtpPlatformError(
-            'DLT_CONFIG_REQUIRED',
-            'Indian DLT requires Principal Entity ID and approved Template ID',
-            422
-          );
-        }
-        const matchedTemplate = sender.dltTemplates.find((t) => t.templateId === templateId && t.approved);
-        if (!matchedTemplate) {
-          throw new OtpPlatformError(
-            'DLT_TEMPLATE_UNAPPROVED',
-            `DLT template ${templateId} is not approved for sender ${sender.senderId}`,
-            422
-          );
-        }
-      }
-
-      smsJob = {
-        deliveryId,
-        challengeId,
-        orgId: project.orgId,
-        projectId: project.id,
-        senderConfigId: sender.id,
-        recipientPhone: recipient.trim(),
-        otpCode,
-        expiresInSeconds,
-        dltTemplateId: templateId,
-        purpose,
-      };
-    }
+    // 3. Build email delivery job using Default Setup (contact@coralgenz.net) + org sender name
+    const settingsSnap = await tx.get(db.collection('customerSettings').doc(project.orgId));
+    const settings = settingsSnap.exists ? (settingsSnap.data() as CustomerSettingsDoc) : undefined;
+    const emailJob: EmailDeliveryJob = {
+      deliveryId,
+      challengeId,
+      orgId: project.orgId,
+      projectId: project.id,
+      domainId: 'default',
+      recipientEmail: recipient.trim(),
+      otpCode,
+      expiresInSeconds,
+      purpose,
+      senderFirstName: settings?.defaultSenderFirstName || 'Coralgenz',
+      senderLastName: settings?.defaultSenderLastName ?? 'Verification',
+    };
 
     // 4. Write atomic challenge, delivery record, rate limit, idempotency, analytics
     tx.set(rateRef, {
@@ -328,7 +262,7 @@ export async function createOtpChallengeTransaction(
         orgId: project.orgId,
         projectId: project.id,
         date: dateKey,
-        [channel === 'email' ? 'emailQueued' : 'smsQueued']: FieldValue.increment(1),
+        emailQueued: FieldValue.increment(1),
         updatedAt: nowTs,
       },
       { merge: true }
@@ -343,7 +277,6 @@ export async function createOtpChallengeTransaction(
       expiresAtIso: new Date(expiresAtMs).toISOString(),
       expiresInSeconds,
       emailJob,
-      smsJob,
     };
   });
 }
