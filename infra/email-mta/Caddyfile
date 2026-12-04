@@ -1,0 +1,17 @@
+{
+  email {$ADMIN_ALERT_EMAIL}
+}
+
+{$EMAIL_MTA_API_DOMAIN} {
+  encode zstd gzip
+
+  # Optional mTLS client verification when WORKER_MTLS_CA_CERT is mounted
+  # tls {
+  #   client_auth {
+  #     mode require_and_verify
+  #     trusted_ca_cert_file /etc/caddy/certs/internal-ca.crt
+  #   }
+  # }
+
+  reverse_proxy email-mta-api:4100
+}

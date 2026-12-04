@@ -1,0 +1,23 @@
+{
+  "name": "@otp-platform/workers",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js",
+    "dev": "node --watch --experimental-strip-types src/index.ts",
+    "test": "npm run build && node --experimental-strip-types --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@otp-platform/shared": "*",
+    "bullmq": "^5.49.0",
+    "express": "^5.1.0",
+    "ioredis": "^5.6.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.1",
+    "typescript": "^5.8.2"
+  }
+}

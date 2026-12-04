@@ -1,0 +1,43 @@
+# Postfix Alternative Configuration for Dedicated OTP Transactional MTA
+compatibility_level = 3.6
+
+myhostname = mail1.auth.example.com
+mydomain = auth.example.com
+myorigin = $mydomain
+inet_interfaces = all
+inet_protocols = ipv4
+
+# Dedicated IP binding (set to your VPS dedicated IPv4)
+# smtp_bind_address = 203.0.113.10
+
+# Relay restrictions — internal Docker network only; never an open relay
+mynetworks = 127.0.0.0/8 172.16.0.0/12 10.0.0.0/8
+smtpd_relay_restrictions = permit_mynetworks reject_unauth_destination
+
+# Opportunistic + strong TLS for outbound MX delivery
+smtp_tls_security_level = may
+smtp_tls_protocols = !SSLv2, !SSLv3, !TLSv1, !TLSv1.1
+smtp_tls_loglevel = 1
+smtp_tls_session_cache_database = btree:${data_directory}/smtp_scache
+
+# Inbound TLS for port 587 / 25
+smtpd_tls_security_level = may
+smtpd_tls_cert_file = /etc/letsencrypt/live/mail1.auth.example.com/fullchain.pem
+smtpd_tls_key_file = /etc/letsencrypt/live/mail1.auth.example.com/privkey.pem
+
+# OpenDKIM Milter integration
+milter_default_action = accept
+milter_protocol = 6
+smtpd_milters = inet:localhost:8891
+non_smtpd_milters = inet:localhost:8891
+
+# Queue tuning for low-latency OTP delivery & bounce notifications
+maximal_queue_lifetime = 1d
+bounce_queue_lifetime = 1d
+minimal_backoff_time = 60s
+maximal_backoff_time = 900s
+default_destination_concurrency_limit = 10
+smtp_destination_rate_delay = 0s
+
+# Header privacy
+header_checks = regexp:/etc/postfix/header_checks

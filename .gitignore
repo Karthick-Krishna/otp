@@ -1,0 +1,16 @@
+node_modules/
+.next/
+dist/
+build/
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*service-account*.json
+!infra/**/example*
+.DS_Store
+coverage/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log

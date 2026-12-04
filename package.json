@@ -1,0 +1,23 @@
+{
+  "name": "otp-delivery-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted OTP Email MTA & SMPP SMS Gateway platform backed by Firebase Auth, Cloud Firestore, BullMQ/Redis, and Next.js on Vercel",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "services/*"
+  ],
+  "scripts": {
+    "build": "npm --workspace=packages/shared run build && npm run build --workspaces --if-present",
+    "typecheck": "npm --workspace=packages/shared run build && npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "dev:workers": "npm --workspace=services/workers run dev",
+    "dev:email-mta": "npm --workspace=services/email-mta-api run dev",
+    "dev:sms-gateway": "npm --workspace=services/sms-gateway run dev"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

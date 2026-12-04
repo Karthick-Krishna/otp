@@ -1,0 +1,58 @@
+services:
+  kumomta:
+    image: ghcr.io/kumocorp/kumomta:latest
+    container_name: otp-kumomta
+    restart: unless-stopped
+    environment:
+      MTA_HOSTNAME: ${MTA_HOSTNAME:-mail1.auth.example.com}
+      MTA_DEDICATED_IP: ${MTA_DEDICATED_IP:-0.0.0.0}
+    ports:
+      - "25:25"
+    volumes:
+      - ./kumomta/init.lua:/opt/kumomta/etc/policy/init.lua:ro
+      - ./dkim-keys:/opt/kumomta/etc/dkim:ro
+      - kumomta_spool:/var/spool/kumomta
+    networks:
+      - email_internal
+
+  email-mta-api:
+    build:
+      context: ../..
+      dockerfile: infra/email-mta/Dockerfile.api
+    container_name: otp-email-mta-api
+    restart: unless-stopped
+    env_file:
+      - ../../services/email-mta-api/.env
+    environment:
+      PORT: "4100"
+      MTA_MODE: ${MTA_MODE:-kumomta}
+      KUMOMTA_HTTP_URL: http://kumomta:8000/api/inject/v1
+    depends_on:
+      - kumomta
+    networks:
+      - email_internal
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: otp-email-caddy
+    restart: unless-stopped
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - email-mta-api
+    networks:
+      - email_internal
+
+volumes:
+  kumomta_spool:
+  caddy_data:
+  caddy_config:
+
+networks:
+  email_internal:
+    driver: bridge

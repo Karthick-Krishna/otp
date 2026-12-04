@@ -1,0 +1,394 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // This security rules file assumes the following data structures:
+    //
+    // Collection: users
+    // Document ID: {uid} (Firebase Auth UID)
+    // Fields:
+    //   - uid: string (required, immutable, == uid) - Firebase Auth UID
+    //   - email: string (required, valid email, 3..254 chars) - User email
+    //   - displayName: string (required, 0..120 chars) - User display name
+    //   - firstName: string (optional, 0..80 chars) - User given name (e.g., from Google Sign-In)
+    //   - lastName: string (optional, 0..80 chars) - User family name (e.g., from Google Sign-In)
+    //   - photoURL: string (optional, 0..500 chars, valid http(s) URL when non-empty) - Profile avatar URL
+    //   - role: string (required, immutable on client, 'customer' | 'admin') - Platform role; clients can only create 'customer'
+    //   - orgIds: list<string> (required, immutable on client, == [] on create, <= 100 items) - Server-managed org memberships
+    //   - lastLoginAt: timestamp (optional) - Most recent sign-in timestamp
+    //   - createdAt: timestamp (required, immutable) - Account creation timestamp
+    //   - updatedAt: timestamp (required) - Last profile update timestamp
+    //
+    // Collection: organizations
+    // Document ID: {orgId}
+    // Fields (server-managed via Firebase Admin SDK):
+    //   - id: string (== orgId)
+    //   - name: string (2..100 chars)
+    //   - ownerUid: string
+    //   - memberUids: list<string> (max 50)
+    //   - memberRoles: map<string, 'owner' | 'admin' | 'member'>
+    //   - plan: string
+    //   - status: string ('active' | 'suspended')
+    //   - createdAt: timestamp
+    //   - updatedAt: timestamp
+    //
+    // Collection: projects
+    // Document ID: {projectId}
+    // Fields (server-managed via Firebase Admin SDK):
+    //   - id: string
+    //   - orgId: string
+    //   - name: string (2..100 chars)
+    //   - environment: string ('sandbox' | 'production')
+    //   - status: string ('active' | 'paused')
+    //   - otpConfig: map { codeLength: int (4..8), ttlSeconds: int (60..900), maxAttempts: int (1..10), rateLimitPerHour: int (1..100) }
+    //   - createdAt: timestamp
+    //   - updatedAt: timestamp
+    //
+    // Collection: apiKeys
+    // Document ID: {keyId}
+    // Fields (strictly server-only):
+    //   - keyHash, keyPrefix, projectId, orgId, scopes, revokedAt
+    //
+    // Collection: emailDomains
+    // Document ID: {domainId}
+    // Fields (server-managed public/dashboard DNS config; NO private keys or SMTP passwords):
+    //   - id, orgId, domain, dkimSelector, dkimPublicKeyTxt, spfRecord, dmarcRecord,
+    //     returnPathDomain, verificationStatus ('pending' | 'verified' | 'failed'),
+    //     reputationScore, createdAt, updatedAt
+    //
+    // Collection: emailDomainSecrets
+    // Document ID: {domainId}
+    // Fields (strictly server-only):
+    //   - encrypted DKIM private keys, encrypted custom SMTP passwords, dedicated IP bindings
+    //
+    // Collection: emailSuppressions
+    // Document ID: {suppressionId}
+    // Fields (strictly server-only):
+    //   - hard-bounce and complaint suppression hashes/reasons
+    //
+    // Collection: smsSenders
+    // Document ID: {senderId}
+    // Fields (server-managed; NO SMPP passwords):
+    //   - id, orgId, senderId (3..11 chars), countryCode, dltPrincipalEntityId,
+    //     dltHeaderId, dltTemplateIds, routeCategory, status, createdAt, updatedAt
+    //
+    // Collection: smppConnections
+    // Document ID: {connectionId}
+    // Fields (strictly server-only):
+    //   - operator SMPP host, port, systemId, encrypted password, TPS limits, DLT TLV map
+    //
+    // Collection: otpChallenges
+    // Document ID: {challengeId}
+    // Fields (strictly server-only):
+    //   - otpHash, recipientHash, channel, attempts, maxAttempts, expiresAt, status
+    //
+    // Collections: rateLimits/{bucketId}, idempotencyKeys/{keyId}
+    // Fields (strictly server-only for Admin SDK transactions)
+    //
+    // Collection: deliveryRecords
+    // Document ID: {deliveryId}
+    // Fields (server-managed by API & BullMQ delivery workers; never raw secrets):
+    //   - id, orgId, projectId, challengeId, channel, recipientMasked, status,
+    //     attempts, providerMessageId, errorCode, createdAt, updatedAt
+    //
+    // Collection: usageAnalytics
+    // Document ID: {metricId}
+    // Fields (server-managed):
+    //   - orgId, projectId, date, emailSent, emailDelivered, emailBounced,
+    //     smsSent, smsDelivered, smsFailed, otpVerified
+    //
+    // Collection: customerSettings
+    // Document ID: {orgId}
+    // Fields (server-provisioned; editable by org owner/admin):
+    //   - orgId: string (required, immutable, == orgId)
+    //   - defaultSenderFirstName: string (optional, 0..80 chars)
+    //   - defaultSenderLastName: string (optional, 0..80 chars)
+    //   - webhookUrl: string (optional, 0..500 chars, valid http(s) URL when non-empty)
+    //   - alertEmail: string (optional, 0..254 chars, valid email when non-empty)
+    //   - defaultCountryCode: string (optional, 0..6 chars)
+    //   - dltEntityId: string (optional, 0..32 chars)
+    //   - updatedAt: timestamp (required)
+    //
+    // Collection: adminRecords
+    // Document ID: {recordId}
+    // Fields (strictly server-only):
+    //   - Infrastructure failures, MTA bounce/complaint alerts, SMSC disconnect events
+    //
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if user owns the resource (for user-owned documents)
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify UID hasn't been tampered with on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate URL format (must start with https:// or http:// and include a host)
+    function isValidUrl(url) {
+      return url is string &&
+        (url.matches("^https://.+") || url.matches("^http://.+"));
+    }
+
+    // Validate optional string (if present, must be string and within length)
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    // Validate optional timestamp (if present, must be a timestamp)
+    function isValidOptionalTimestamp(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] is timestamp;
+    }
+
+    // Validate that a timestamp is recent (within the last 5 minutes and not in the future)
+    function isRecent(time) {
+      return time is timestamp &&
+        time > request.time - duration.value(5, 'm') &&
+        time <= request.time;
+    }
+
+    // Check whether an organization document exists
+    function orgExists(orgId) {
+      return orgId is string &&
+        orgId.size() > 0 &&
+        orgId.size() <= 128 &&
+        exists(/databases/$(database)/documents/organizations/$(orgId));
+    }
+
+    // Fetch the organization document
+    function getOrg(orgId) {
+      return get(/databases/$(database)/documents/organizations/$(orgId));
+    }
+
+    // Check if the authenticated user is a member of the specified organization
+    function isOrgMember(orgId) {
+      return isAuthenticated() &&
+        orgExists(orgId) &&
+        getOrg(orgId).data.memberUids is list &&
+        request.auth.uid in getOrg(orgId).data.memberUids;
+    }
+
+    // Check if the authenticated user is an owner or admin of the specified organization
+    function isOrgAdminOrOwner(orgId) {
+      return isOrgMember(orgId) &&
+        getOrg(orgId).data.memberRoles is map &&
+        request.auth.uid in getOrg(orgId).data.memberRoles &&
+        getOrg(orgId).data.memberRoles[request.auth.uid] in ['owner', 'admin'];
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data, uid) {
+      return hasOnlyAllowedFields([
+          'uid', 'email', 'displayName', 'firstName', 'lastName',
+          'photoURL', 'role', 'orgIds', 'lastLoginAt', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'uid', 'email', 'displayName', 'role', 'orgIds', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string &&
+        data.uid.size() > 0 &&
+        data.uid.size() <= 128 &&
+        data.uid == uid &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 254 &&
+        isValidEmail(data.email) &&
+        data.displayName is string &&
+        data.displayName.size() <= 120 &&
+        isValidOptionalString('firstName', 0, 80) &&
+        isValidOptionalString('lastName', 0, 80) &&
+        isValidOptionalString('photoURL', 0, 500) &&
+        (!('photoURL' in data) || data.photoURL == '' || isValidUrl(data.photoURL)) &&
+        data.role in ['customer', 'admin'] &&
+        data.orgIds is list &&
+        data.orgIds.size() <= 100 &&
+        isValidOptionalTimestamp('lastLoginAt') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerSettings(data, orgId) {
+      return hasOnlyAllowedFields([
+          'orgId', 'defaultSenderFirstName', 'defaultSenderLastName',
+          'webhookUrl', 'alertEmail', 'defaultCountryCode', 'dltEntityId', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['orgId', 'updatedAt']) &&
+        data.orgId is string &&
+        data.orgId.size() > 0 &&
+        data.orgId.size() <= 128 &&
+        data.orgId == orgId &&
+        isValidOptionalString('defaultSenderFirstName', 0, 80) &&
+        isValidOptionalString('defaultSenderLastName', 0, 80) &&
+        isValidOptionalString('webhookUrl', 0, 500) &&
+        (!('webhookUrl' in data) || data.webhookUrl == '' || isValidUrl(data.webhookUrl)) &&
+        isValidOptionalString('alertEmail', 0, 254) &&
+        (!('alertEmail' in data) || data.alertEmail == '' || isValidEmail(data.alertEmail)) &&
+        isValidOptionalString('defaultCountryCode', 0, 6) &&
+        isValidOptionalString('dltEntityId', 0, 32) &&
+        data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Users: strictly owner-only read; clients may create customer profile or update profile fields
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) &&
+        uidUnchanged() &&
+        isValidUser(request.resource.data, uid) &&
+        request.resource.data.role == 'customer' &&
+        request.resource.data.orgIds == [] &&
+        isRecent(request.resource.data.createdAt) &&
+        isRecent(request.resource.data.updatedAt);
+      allow update: if isOwner(uid) &&
+        uidNotModified() &&
+        isValidUser(request.resource.data, uid) &&
+        areImmutableFieldsUnchanged(['uid', 'role', 'orgIds', 'createdAt']) &&
+        isRecent(request.resource.data.updatedAt);
+      allow delete: if false;
+    }
+
+    // Organizations: readable by members; all mutations go through server Admin SDK
+    match /organizations/{orgId} {
+      allow read: if isAuthenticated() &&
+        resource.data.memberUids is list &&
+        request.auth.uid in resource.data.memberUids;
+      allow create, update, delete: if false;
+    }
+
+    // Projects: readable by organization members; server-only writes
+    match /projects/{projectId} {
+      allow read: if isOrgMember(resource.data.orgId);
+      allow create, update, delete: if false;
+    }
+
+    // API Keys: strictly server-only (never expose key hashes to clients)
+    match /apiKeys/{keyId} {
+      allow read, write: if false;
+    }
+
+    // Email Domains: dashboard DNS configuration readable by org members; server-only writes
+    match /emailDomains/{domainId} {
+      allow read: if isOrgMember(resource.data.orgId);
+      allow create, update, delete: if false;
+    }
+
+    // Email Domain Secrets: encrypted DKIM private keys, encrypted custom SMTP passwords & IP bindings — strictly server-only
+    match /emailDomainSecrets/{domainId} {
+      allow read, write: if false;
+    }
+
+    // Email Suppressions: bounce/complaint suppression list — strictly server-only
+    match /emailSuppressions/{suppressionId} {
+      allow read, write: if false;
+    }
+
+    // SMS Senders: readable by org members; server-only writes (no SMPP secrets)
+    match /smsSenders/{senderId} {
+      allow read: if isOrgMember(resource.data.orgId);
+      allow create, update, delete: if false;
+    }
+
+    // SMPP Connections: operator credentials & TLV maps — strictly server-only
+    match /smppConnections/{connectionId} {
+      allow read, write: if false;
+    }
+
+    // OTP Challenges: hashed codes & recipients — strictly server-only
+    match /otpChallenges/{challengeId} {
+      allow read, write: if false;
+    }
+
+    // Rate Limits & Idempotency Keys: strictly server-only Admin SDK transactions
+    match /rateLimits/{bucketId} {
+      allow read, write: if false;
+    }
+
+    match /idempotencyKeys/{keyId} {
+      allow read, write: if false;
+    }
+
+    // Delivery Records: masked delivery logs readable by org members; server/worker-only writes
+    match /deliveryRecords/{deliveryId} {
+      allow read: if isOrgMember(resource.data.orgId);
+      allow create, update, delete: if false;
+    }
+
+    // Usage Analytics: aggregated org metrics readable by org members; server-only writes
+    match /usageAnalytics/{metricId} {
+      allow read: if isOrgMember(resource.data.orgId);
+      allow create, update, delete: if false;
+    }
+
+    // Customer Settings: readable by org members; updatable by org owner/admin with strict schema
+    match /customerSettings/{orgId} {
+      allow read: if isOrgMember(orgId);
+      allow create: if false;
+      allow update: if isOrgAdminOrOwner(orgId) &&
+        isValidCustomerSettings(request.resource.data, orgId) &&
+        areImmutableFieldsUnchanged(['orgId']) &&
+        isRecent(request.resource.data.updatedAt);
+      allow delete: if false;
+    }
+
+    // Admin Records: infrastructure failures & alerts — strictly server-only
+    match /adminRecords/{recordId} {
+      allow read, write: if false;
+    }
+
+    // Default catch-all deny rule
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

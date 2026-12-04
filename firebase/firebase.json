@@ -1,0 +1,33 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": false,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "OTP Mail & SMS Cloud",
+        "supportEmail": "support@coralgenz-1580e.firebaseapp.com",
+        "authorizedRedirectUris": [
+          "https://coralgenz-1580e.firebaseapp.com/__/auth/handler",
+          "http://localhost:3000/__/auth/handler",
+          "http://localhost:3000"
+        ]
+      }
+    }
+  },
+  "emulators": {
+    "auth": {
+      "port": 9099
+    },
+    "firestore": {
+      "port": 8080
+    },
+    "ui": {
+      "enabled": true,
+      "port": 4000
+    },
+    "singleProjectMode": true
+  }
+}

@@ -1,0 +1,48 @@
+services:
+  sms-gateway:
+    build:
+      context: ../..
+      dockerfile: infra/sms-gateway/Dockerfile
+    container_name: otp-sms-gateway
+    restart: unless-stopped
+    env_file:
+      - ../../services/sms-gateway/.env
+    environment:
+      PORT: "4200"
+    networks:
+      - sms_internal
+
+  # Optional stunnel client when operator SMSC requires explicit TLS tunnel over TCP SMPP
+  stunnel:
+    image: dweomer/stunnel:latest
+    container_name: otp-sms-stunnel
+    restart: unless-stopped
+    profiles: ["stunnel"]
+    volumes:
+      - ./stunnel/stunnel.conf:/etc/stunnel/stunnel.conf:ro
+    networks:
+      - sms_internal
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: otp-sms-caddy
+    restart: unless-stopped
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - sms-gateway
+    networks:
+      - sms_internal
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  sms_internal:
+    driver: bridge

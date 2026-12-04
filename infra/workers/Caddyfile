@@ -1,0 +1,8 @@
+{
+  email {$ADMIN_ALERT_EMAIL}
+}
+
+{$WORKERS_API_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy otp-workers:4300
+}

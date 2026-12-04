@@ -1,0 +1,56 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: otp-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+    volumes:
+      - redis_data:/data
+    networks:
+      - workers_internal
+
+  otp-workers:
+    build:
+      context: ../..
+      dockerfile: infra/workers/Dockerfile
+    container_name: otp-delivery-workers
+    restart: unless-stopped
+    env_file:
+      - ../../services/workers/.env
+    environment:
+      PORT: "4300"
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    depends_on:
+      - redis
+    networks:
+      - workers_internal
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: otp-workers-caddy
+    restart: unless-stopped
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - otp-workers
+    networks:
+      - workers_internal
+
+volumes:
+  redis_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  workers_internal:
+    driver: bridge
