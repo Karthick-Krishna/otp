@@ -19,5 +19,8 @@
   },
   "engines": {
     "node": ">=22.0.0"
+  },
+  "devDependencies": {
+    "next": "^15.3.0"
   }
 }
