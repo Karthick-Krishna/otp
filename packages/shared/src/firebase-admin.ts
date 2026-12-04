@@ -44,10 +44,21 @@ function findLocalServiceAccountPath(): string | null {
   return null;
 }
 
+function stripSurroundingQuotes(value: string): string {
+  const trimmed = value.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 function parseServiceAccountFromEnv(): ServiceAccount | null {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (raw && raw.trim()) {
-    const trimmed = raw.trim();
+    const trimmed = stripSurroundingQuotes(raw);
     const decoded = trimmed.startsWith('{')
       ? trimmed
       : Buffer.from(trimmed, 'base64').toString('utf8');
@@ -61,8 +72,8 @@ function parseServiceAccountFromEnv(): ServiceAccount | null {
   if (process.env.FIREBASE_CLIENT_EMAIL && process.env.FIREBASE_PRIVATE_KEY) {
     return {
       projectId: process.env.FIREBASE_PROJECT_ID || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'coralgenz-1580e',
-      clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-      privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n'),
+      clientEmail: stripSurroundingQuotes(process.env.FIREBASE_CLIENT_EMAIL),
+      privateKey: stripSurroundingQuotes(process.env.FIREBASE_PRIVATE_KEY).replace(/\\n/g, '\n'),
     };
   }
 
