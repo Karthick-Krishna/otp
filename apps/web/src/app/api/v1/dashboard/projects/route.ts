@@ -11,7 +11,7 @@ const CreateProjectSchema = z.object({
   codeLength: z.number().int().min(4).max(8).default(6),
   ttlSeconds: z.number().int().min(60).max(900).default(300),
   maxAttempts: z.number().int().min(1).max(10).default(5),
-  rateLimitPerHour: z.number().int().min(1).max(100).default(10),
+  rateLimitPerHour: z.number().int().min(0).max(10000000).default(600000),
 });
 
 export async function POST(request: Request) {

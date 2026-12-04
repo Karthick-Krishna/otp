@@ -164,14 +164,15 @@ export async function createOtpChallengeTransaction(
       }
     }
 
-    // 2. Rate limiting check inside transaction
+    // 2. Rate limiting check inside transaction (default 600,000/hour = 10,000/min; 0 = unlimited)
     const rateRef = db.collection('rateLimits').doc(rateLimitId);
     const rateSnap = await tx.get(rateRef);
     const currentCount = rateSnap.exists ? ((rateSnap.data()?.count as number) ?? 0) : 0;
-    if (currentCount >= project.otpConfig.rateLimitPerHour) {
+    const configuredLimit = project.otpConfig.rateLimitPerHour;
+    if (configuredLimit > 0 && currentCount >= configuredLimit) {
       throw new OtpPlatformError(
         'RATE_LIMIT_EXCEEDED',
-        `Recipient hourly limit (${project.otpConfig.rateLimitPerHour}) exceeded`,
+        `Recipient hourly limit (${configuredLimit}) exceeded`,
         429
       );
     }

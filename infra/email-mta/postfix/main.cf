@@ -36,7 +36,7 @@ maximal_queue_lifetime = 1d
 bounce_queue_lifetime = 1d
 minimal_backoff_time = 60s
 maximal_backoff_time = 900s
-default_destination_concurrency_limit = 10
+default_destination_concurrency_limit = 100
 smtp_destination_rate_delay = 0s
 
 # Header privacy

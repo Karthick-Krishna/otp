@@ -64,9 +64,9 @@ end)
 
 kumo.on('get_egress_path_config', function(domain, source_name, site_name)
   return kumo.make_egress_path {
-    connection_limit = 20,
-    max_deliveries_per_connection = 100,
-    max_message_rate = '250/min',
+    connection_limit = 200,
+    max_deliveries_per_connection = 500,
+    max_message_rate = '10000/min',
     enable_tls = 'Opportunistic',
     prohibited_hosts = { '127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16' },
     refresh_strategy = 'Ttl',
